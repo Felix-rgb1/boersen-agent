@@ -1,0 +1,13 @@
+{
+  "cashEur": 10000,
+  "lastDate": "2026-12-28",
+  "positions": [],
+  "orders": [],
+  "trades": [],
+  "equity": [
+    {
+      "d": "2026-12-28",
+      "eur": 10000
+    }
+  ]
+}
