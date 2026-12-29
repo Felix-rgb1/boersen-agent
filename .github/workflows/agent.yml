@@ -23,4 +23,4 @@ jobs:
           node-version: 24
           package-manager-cache: false
       - name: Untersuchung
-        run: node research/strategie-a.ts --pruefen
+        run: node research/strategie-b.ts --pruefen
