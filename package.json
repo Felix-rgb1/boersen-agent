@@ -1,0 +1,13 @@
+{
+  "name": "boersen-agent",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.18" },
+  "scripts": {
+    "scan": "node src/main.ts scan",
+    "status": "node src/main.ts status",
+    "backtest": "node src/main.ts backtest",
+    "test": "node --test test/agent.test.ts"
+  }
+}

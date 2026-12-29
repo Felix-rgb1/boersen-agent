@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#f3f6f8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f2230" media="(prefers-color-scheme: dark)">
+<title>Börsen-Agent</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<style>
+:root{color-scheme:light dark;--bg:#f3f6f8;--panel:#fff;--ink:#12283a;--soft:#51677a;--line:#ccd7df;--agent:#1f6fb2;--hold:#7b8b98;--down:#b3402a;--up:#1d7a50;--note:#e4ecf2}
+@media(prefers-color-scheme:dark){:root{--bg:#0f2230;--panel:#17303f;--ink:#edf3f7;--soft:#a9bccb;--line:#34505f;--agent:#6db3ec;--hold:#93a5b2;--down:#f0917c;--up:#6fcb9f;--note:#1d3a4b}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:640px;margin:0 auto;padding:16px 16px 48px}
+h1{font-size:17px;margin:0;font-weight:600}h2{font-size:20px;margin:32px 0 10px}h3{font-size:17px;margin:0}
+p{margin:6px 0}.soft{color:var(--soft);font-size:14px}
+.value{font-size:40px;font-weight:650;line-height:1.1;margin:14px 0 2px;letter-spacing:-.02em}
+nav{display:flex;margin:18px 0 0;border-bottom:1px solid var(--line)}
+nav button{flex:1;min-height:48px;background:none;border:0;border-bottom:3px solid transparent;color:var(--soft);font:inherit;cursor:pointer}
+nav button[aria-selected=true]{color:var(--ink);font-weight:600;border-color:var(--agent)}
+:focus-visible{outline:3px solid var(--agent);outline-offset:2px}
+.note{background:var(--note);padding:10px 14px;border-radius:6px;margin:14px 0}
+.item{padding:14px 0;border-bottom:1px solid var(--line)}
+.row{display:flex;justify-content:space-between;gap:12px;align-items:baseline}
+.up{color:var(--up)}.down{color:var(--down)}
+.rail{width:100%;height:30px;display:block;margin-top:10px}
+.ends{display:flex;justify-content:space-between;font-size:14px;color:var(--soft)}
+.chart{position:relative;margin-top:12px}.chart svg{display:block;width:100%;touch-action:pan-y}
+.tip{position:absolute;top:0;background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:4px 8px;font-size:13px;pointer-events:none;white-space:nowrap}
+.legend{display:flex;gap:18px;font-size:14px}.legend i{display:inline-block;width:18px;height:3px;margin-right:6px;vertical-align:middle}
+table{width:100%;border-collapse:collapse}td,th{padding:9px 0;border-bottom:1px solid var(--line);text-align:right;font-weight:400}td:first-child,th:first-child{text-align:left}th{color:var(--soft);font-size:14px}
+a.button{display:block;text-align:center;padding:13px;margin-top:28px;border-radius:6px;background:var(--agent);color:var(--bg);text-decoration:none;font-weight:600}
+</style>
+</head>
+<body>
+<main>
+<header><h1>Börsen-Agent mit Spielgeld</h1><div id="head"></div></header>
+<nav role="tablist" aria-label="Ansicht">
+<button role="tab" id="t-depot" aria-controls="view" aria-selected="true">Depot</button>
+<button role="tab" id="t-signale" aria-controls="view" aria-selected="false">Meldungen</button>
+<button role="tab" id="t-backtest" aria-controls="view" aria-selected="false">Backtest</button>
+</nav>
+<div id="view" role="tabpanel">Lade Daten …</div>
+<div id="foot"></div>
+</main>
+<script>
+const esc=x=>String(x??"").replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
+const num=(x,n=2)=>Number.isFinite(x)?x.toLocaleString("de-DE",{minimumFractionDigits:n,maximumFractionDigits:n}):"–";
+const sign=(x,n=2)=>(x>0?"+":"")+num(x,n);
+const day=d=>d?d.split("-").reverse().join("."):"–";
+const cur=s=>s.endsWith(".DE")?"€":"$";
+const STRAT={A_MOMENTUM:"Ausbruch",B_REBOUND:"Rebound"};
+const WHY={STOP_LOSS:"Stop-Loss",ZIEL:"Ziel erreicht",ZEIT_STOPP:"Zeit-Stopp"};
+const cls=x=>x>0?"up":x<0?"down":"";
+let D=null,B=null,tab="depot";
+
+function rail(p){
+  const span=p.target-p.stop,x=v=>10+300*Math.min(1,Math.max(0,(v-p.stop)/span)),e=x(p.entry),n=x(p.refClose),c=p.refClose>=p.entry?"var(--up)":"var(--down)";
+  return `<svg class="rail" viewBox="0 0 320 30" role="img" aria-label="Kurs ${num(p.refClose)} zwischen Stop ${num(p.stop)} und Ziel ${num(p.target)}"><path d="M10 15H310" stroke="var(--line)" stroke-width="4"/><path d="M${e} 15H${n}" stroke="${c}" stroke-width="4"/><path d="M10 6V24M310 6V24" stroke="var(--soft)" stroke-width="2"/><path d="M${e} 8V22" stroke="var(--ink)" stroke-width="2"/><circle cx="${n}" cy="15" r="7" fill="${c}" stroke="var(--bg)" stroke-width="2"/></svg>
+  <div class="ends"><span>Stop ${num(p.stop)}</span><span>Einstieg ${num(p.entry)}</span><span>Ziel ${num(p.target)}</span></div>`;
+}
+function chart(id,rows,series,base){
+  const W=360,H=190,L=4,R=356,T=14,U=164,all=rows.flatMap(r=>series.map(s=>r[s.k])).concat(base);
+  let lo=Math.min(...all),hi=Math.max(...all);const pad=(hi-lo||base*.02)*.08;lo-=pad;hi+=pad;
+  const x=i=>L+(R-L)*(rows.length<2?.5:i/(rows.length-1)),y=v=>U-(U-T)*(v-lo)/(hi-lo);
+  const svg=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Verlauf des Depotwerts"><path d="M${L} ${y(base)}H${R}" stroke="var(--line)" stroke-dasharray="4 4"/><text x="${W/2}" y="184" font-size="12" text-anchor="middle" fill="var(--soft)">- - Start ${num(base,0)} €</text>${series.map(s=>`<path d="${rows.map((r,i)=>(i?"L":"M")+x(i).toFixed(1)+" "+y(r[s.k]).toFixed(1)).join("")}" fill="none" stroke="${s.c}" stroke-width="2" stroke-linejoin="round"/>`).join("")}<text x="${L}" y="184" font-size="12" fill="var(--soft)">${day(rows[0].d)}</text><text x="${R}" y="184" font-size="12" text-anchor="end" fill="var(--soft)">${day(rows.at(-1).d)}</text><path class="cross" stroke="var(--soft)"/></svg><div class="tip" hidden></div>`;
+  setTimeout(()=>{const el=document.getElementById(id);if(!el)return;const tip=el.querySelector(".tip"),cross=el.querySelector(".cross");
+    const show=ev=>{const b=el.getBoundingClientRect(),i=Math.max(0,Math.min(rows.length-1,Math.round(((ev.clientX-b.left)/b.width*W-L)/(R-L)*(rows.length-1))));
+      tip.hidden=false;tip.innerHTML=day(rows[i].d)+series.map(s=>`<br>${s.n}: ${num(rows[i][s.k],0)} €`).join("");cross.setAttribute("d",`M${x(i)} ${T}V${U}`);
+      tip.style.left=Math.max(0,Math.min(b.width-tip.offsetWidth,x(i)/W*b.width-tip.offsetWidth/2))+"px"};
+    el.onpointermove=el.onpointerdown=show;el.onpointerleave=()=>{tip.hidden=true;cross.removeAttribute("d")}});
+  return `<div class="chart" id="${id}">${svg}</div>`;
+}
+function depot(){
+  if(!D)return `<p class="note">Noch kein Lauf. Starte auf GitHub den Modus „scan“, danach erscheint hier dein Depot.</p>`;
+  let h=D.holiday?`<p class="note">Pause zwischen den Jahren: bis einschließlich 1. Januar gibt es keine neuen Signale.</p>`:"";
+  h+=D.equity.length>1?chart("c1",D.equity,[{k:"eur",n:"Depot",c:"var(--agent)"}],D.startEur):`<p class="soft">Der Verlauf erscheint ab dem zweiten Handelstag.</p>`;
+  h+=`<h2>Offene Positionen</h2>`;
+  h+=D.positions.map(p=>{const g=(p.refClose/p.entry-1)*100;return `<div class="item"><div class="row"><h3>${esc(p.symbol)}</h3><strong class="${cls(g)}">${sign(g,1)} %</strong></div><p class="soft">${STRAT[p.strategy]}, ${num(p.qty,0)} Stück seit ${day(p.entryDate)}, zuletzt ${num(p.refClose)} ${cur(p.symbol)}</p>${rail(p)}</div>`}).join("")||`<p class="soft">Keine offenen Positionen.</p>`;
+  if(D.orders.length)h+=`<h2>Zur nächsten Eröffnung geplant</h2>`+D.orders.map(o=>`<div class="item"><h3>${esc(o.symbol)}</h3><p class="soft">${STRAT[o.strategy]}, Stop ${num(o.stop)}, Ziel ${num(o.target)} ${cur(o.symbol)}</p></div>`).join("");
+  if(D.trades.length)h+=`<h2>Abgeschlossen (${D.tradeCount})</h2><table><tr><th>Aktie</th><th>Grund</th><th>Ergebnis</th></tr>${D.trades.map(t=>`<tr><td>${esc(t.symbol)}<br><span class="soft">${day(t.exitDate)}</span></td><td>${WHY[t.reason]??esc(t.reason)}</td><td class="${cls(t.pnlEur)}">${sign(t.pnlEur)} €</td></tr>`).join("")}</table>`;
+  return h;
+}
+function event(e){
+  const c=cur(e.symbol),s=`<strong>${esc(e.symbol)}</strong>`;let title,body="";
+  if(e.type==="SIGNAL"){title=`Signal: ${s}`;body=`${STRAT[e.strategy]}. Einstieg ca. ${num(e.entry)} ${c}, Stop ${num(e.stop_loss)}, Ziel ${num(e.target)}, CRV ${num(e.crv,1)}. ${num(e.position.qty,0)} Stück, Risiko ${num(e.position.risk_eur)} €.`+e.warnings.map(w=>`<br>Achtung: ${esc(w)}`).join("")}
+  else if(e.type==="SPIELGELD_KAUF"){title=`Gekauft: ${s}`;body=`${num(e.qty,0)} Stück zu ${num(e.entry)} ${c}`}
+  else if(e.type==="SPIELGELD_VERKAUF"){title=`Verkauft: ${s}`;body=`${WHY[e.reason]??esc(e.reason)}, Ergebnis <span class="${cls(e.pnlEur)}">${sign(e.pnlEur)} €</span>`}
+  else if(e.type==="ZEIT_STOPP_ERINNERUNG"){title=`Überprüfen: ${s}`;body=`Nach ${e.daysHeld} Handelstagen bei ${sign(e.gainPct,1)} %. Totes Kapital?`}
+  else{title=(e.type==="NO_TRADE"?"Gesperrt: ":"Nicht gekauft: ")+s;body=esc(e.reason)}
+  return `<div class="item"><div class="row"><span>${title}</span><span class="soft">${day(e.date)}</span></div><p class="soft">${body}</p></div>`;
+}
+const signale=()=>D&&D.events.length?`<p class="soft" style="margin-top:14px">Ein Signal heißt „Regel erfüllt“, nicht „kaufen“.</p>`+D.events.map(event).join(""):`<p class="note">Noch keine Meldungen. Deine Regeln sind streng, mehrere Tage ohne Signal sind normal.</p>`;
+function backtest(){
+  if(!B)return `<p class="note">Noch kein Backtest. Starte auf GitHub den Modus „backtest“.</p>`;
+  const diff=B.agentPct-B.holdPct,row=(n,s)=>`<tr><td>${n}</td><td>${s.trades}</td><td>${num(s.trefferquote,0)} %</td><td>${sign(s.ergebnisEur,0)} €</td></tr>`;
+  return `<h2>${Math.abs(diff)<1?"Etwa gleichauf mit Kaufen und Halten":diff>0?"Besser als Kaufen und Halten":"Schlechter als Kaufen und Halten"}</h2><p class="soft">${day(B.from)} bis ${day(B.to)}, ${B.symbols} Aktien</p>
+  <div class="legend"><span><i style="background:var(--agent)"></i>Agent</span><span><i style="background:var(--hold)"></i>Kaufen und Halten</span></div>
+  ${chart("c2",B.curve,[{k:"agent",n:"Agent",c:"var(--agent)"},{k:"hold",n:"Halten",c:"var(--hold)"}],B.curve[0].hold)}
+  <table><tr><th></th><th>Agent</th><th>Halten</th></tr><tr><td>Ergebnis</td><td>${sign(B.agentPct,1)} %</td><td>${sign(B.holdPct,1)} %</td></tr><tr><td>Größter Rückgang</td><td>−${num(B.agentDd,1)} %</td><td>−${num(B.holdDd,1)} %</td></tr></table>
+  <h2>Nach Strategie</h2><table><tr><th></th><th>Trades</th><th>Treffer</th><th>Ergebnis</th></tr>${row("Ausbruch",B.a)}${row("Rebound",B.b)}${row("Gesamt",B.all)}</table>
+  <p class="soft">Ohne Steuern, Dividenden und frühere Quartalstermine. Die Aktienliste ist von heute, das schönt beide Ergebnisse.</p>`;
+}
+function draw(){
+  if(D){const v=D.equity.at(-1)?.eur??D.cashEur,g=v-D.startEur,old=(Date.now()-Date.parse(D.updated))/864e5>4;
+    head.innerHTML=`<p class="value">${num(v)} €</p><p class="${cls(g)}">${sign(g)} € seit Start (${sign(g/D.startEur*100,1)} %)</p><p class="soft">Kurse vom ${day(D.lastDate)}, Bargeld ${num(D.cashEur)} €</p>${old?`<p class="note">Seit über 4 Tagen kein Lauf. Prüfe auf GitHub unter „Actions“, ob ein Fehler angezeigt wird.</p>`:""}`;
+    if(D.repo)foot.innerHTML=`<a class="button" href="https://github.com/${esc(D.repo)}/actions/workflows/agent.yml">Lauf auf GitHub starten</a>`}
+  view.innerHTML={depot,signale,backtest}[tab]();view.setAttribute("aria-labelledby","t-"+tab);
+  document.querySelectorAll("nav button").forEach(b=>b.setAttribute("aria-selected",b.id==="t-"+tab));
+}
+const head=document.getElementById("head"),view=document.getElementById("view"),foot=document.getElementById("foot");
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{tab=b.id.slice(2);draw()});
+const get=async f=>{const r=await fetch(f+"?t="+Date.now(),{cache:"no-store"});if(r.status===404)return null;if(!r.ok)throw 0;return r.json()};
+async function load(){try{[D,B]=await Promise.all([get("data.json"),get("backtest.json")]);draw()}catch{if(!D)view.innerHTML=`<p class="note">Daten konnten nicht geladen werden. Prüfe die Internetverbindung und lade die Seite neu.</p>`}}
+load();document.addEventListener("visibilitychange",()=>{if(!document.hidden)load()});
+</script>
+</body>
+</html>

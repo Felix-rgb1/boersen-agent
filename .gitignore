@@ -1,0 +1,4 @@
+state/backtest_*.csv
+state/*.tmp
+state/*.log
+data/

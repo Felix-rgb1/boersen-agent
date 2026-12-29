@@ -1,0 +1,51 @@
+name: Boersen-Agent
+on:
+  schedule:
+    - cron: "47 21 * * 1-5" # UTC: 22:47 Uhr im Winter, 23:47 Uhr im Sommer
+  workflow_dispatch:
+    inputs:
+      modus:
+        description: Was soll laufen?
+        type: choice
+        options: [scan, backtest]
+        default: scan
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: boersen-agent
+  cancel-in-progress: false
+jobs:
+  agent:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Agent ausführen
+        env:
+          MODUS: ${{ inputs.modus || 'scan' }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: node src/main.ts "$MODUS"
+      - name: Spielgeld-Depot speichern
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add state handy
+          git diff --cached --quiet && exit 0
+          git commit -m "Depot aktualisiert"
+          git pull --rebase
+          git push
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: handy
+      - id: deploy
+        uses: actions/deploy-pages@v5
